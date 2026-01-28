@@ -37,12 +37,82 @@
       color: #333;
     }
 
-    .badge {
-      font-size: 12px;
-      padding: 2px 6px;
-      border-radius: 4px;
+    .mode-toggle {
+      display: flex;
       background: #e0e0e0;
+      border-radius: 6px;
+      padding: 2px;
+    }
+
+    .mode-btn {
+      font-size: 12px;
+      padding: 4px 10px;
+      border: none;
+      background: transparent;
       color: #666;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s;
+    }
+
+    .mode-btn.active {
+      background: #fff;
+      color: #333;
+      font-weight: 500;
+    }
+
+    .schedule-controls {
+      background: #fff;
+      border: 1px solid #e8e8e8;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 8px;
+      display: none;
+    }
+
+    .schedule-controls.visible {
+      display: block;
+    }
+
+    .control-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .control-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .control-group {
+      flex: 1;
+    }
+
+    .control-label {
+      font-size: 11px;
+      color: #888;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .control-select,
+    .control-input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+      background: #fafafa;
+      color: #333;
+    }
+
+    .control-select:focus,
+    .control-input:focus {
+      outline: none;
+      border-color: #999;
+      background: #fff;
     }
 
     .clock-list {
@@ -57,7 +127,7 @@
       gap: 12px;
       padding: 10px 12px;
       border-radius: 8px;
-      transition: background 0.7s, border 0.7s;
+      transition: background 0.3s, border 0.3s;
     }
 
     .time-card.day {
@@ -68,6 +138,10 @@
     .time-card.night {
       background: #16161f;
       border: 1px solid #252530;
+    }
+
+    .time-card.source {
+      border: 2px solid #3b82f6;
     }
 
     .clock-face {
@@ -202,14 +276,57 @@
 
     .day .time { color: #222; }
     .night .time { color: #d4af37; }
+
+    .day-offset {
+      font-size: 11px;
+      margin-top: 2px;
+    }
+
+    .day .day-offset { color: #666; }
+    .night .day-offset { color: #888; }
+
+    .day-offset.next { color: #16a34a; }
+    .day-offset.prev { color: #dc2626; }
+
+    .source-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #3b82f6;
+      color: #fff;
+      margin-left: 6px;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <h1>World Clock</h1>
-      <span class="badge">Live</span>
+      <div class="mode-toggle">
+        <button class="mode-btn active" data-mode="live">Live</button>
+        <button class="mode-btn" data-mode="schedule">Schedule</button>
+      </div>
     </div>
+
+    <div class="schedule-controls" id="scheduleControls">
+      <div class="control-row">
+        <div class="control-group">
+          <div class="control-label">Source timezone</div>
+          <select class="control-select" id="sourceTimezone"></select>
+        </div>
+      </div>
+      <div class="control-row">
+        <div class="control-group">
+          <div class="control-label">Date</div>
+          <input type="date" class="control-input" id="scheduleDate">
+        </div>
+        <div class="control-group">
+          <div class="control-label">Time</div>
+          <input type="time" class="control-input" id="scheduleTime">
+        </div>
+      </div>
+    </div>
+
     <div class="clock-list" id="clockList"></div>
   </div>
 
@@ -221,6 +338,11 @@
       { name: 'London', region: 'UK', timezone: 'Europe/London', flag: '🇬🇧' },
     ];
 
+    let mode = 'live';
+    let sourceTimezone = 'America/New_York';
+    let scheduleDate = '';
+    let scheduleTime = '09:00';
+
     // Sort by UTC offset (furthest ahead first)
     const sortedLocations = [...locations].sort((a, b) => {
       const now = new Date();
@@ -228,6 +350,70 @@
       const offsetB = new Date(now.toLocaleString('en-US', { timeZone: b.timezone })).getTime() - now.getTime();
       return offsetB - offsetA;
     });
+
+    // Initialize controls
+    const sourceSelect = document.getElementById('sourceTimezone');
+    const dateInput = document.getElementById('scheduleDate');
+    const timeInput = document.getElementById('scheduleTime');
+    const scheduleControls = document.getElementById('scheduleControls');
+
+    // Populate timezone select
+    locations.forEach(loc => {
+      const option = document.createElement('option');
+      option.value = loc.timezone;
+      option.textContent = `${loc.flag} ${loc.name}, ${loc.region}`;
+      if (loc.timezone === sourceTimezone) option.selected = true;
+      sourceSelect.appendChild(option);
+    });
+
+    // Set default date to today
+    const today = new Date();
+    scheduleDate = today.toISOString().split('T')[0];
+    dateInput.value = scheduleDate;
+    timeInput.value = scheduleTime;
+
+    // Event listeners
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        mode = btn.dataset.mode;
+        scheduleControls.classList.toggle('visible', mode === 'schedule');
+        updateAllClocks();
+      });
+    });
+
+    sourceSelect.addEventListener('change', (e) => {
+      sourceTimezone = e.target.value;
+      updateAllClocks();
+    });
+
+    dateInput.addEventListener('change', (e) => {
+      scheduleDate = e.target.value;
+      updateAllClocks();
+    });
+
+    timeInput.addEventListener('change', (e) => {
+      scheduleTime = e.target.value;
+      updateAllClocks();
+    });
+
+    function getScheduledTime() {
+      const [year, month, day] = scheduleDate.split('-').map(Number);
+      const [hours, minutes] = scheduleTime.split(':').map(Number);
+      
+      // Iterate to find the UTC time that corresponds to the desired local time
+      let guess = new Date(year, month - 1, day, hours, minutes, 0);
+      
+      for (let i = 0; i < 3; i++) {
+        const localTime = new Date(guess.toLocaleString('en-US', { timeZone: sourceTimezone }));
+        const targetTime = new Date(year, month - 1, day, hours, minutes, 0);
+        const diff = targetTime.getTime() - localTime.getTime();
+        guess = new Date(guess.getTime() + diff);
+      }
+      
+      return guess;
+    }
 
     function createClockCard(location) {
       const card = document.createElement('div');
@@ -255,11 +441,13 @@
             <span class="flag">${location.flag}</span>
             <span class="city">${location.name}</span>
             <span class="region">${location.region}</span>
+            <span class="source-badge" style="display:none">SOURCE</span>
           </div>
           <div class="date-row">
             <span class="indicator"></span>
             <span class="date"></span>
           </div>
+          <div class="day-offset"></div>
         </div>
         <div class="time"></div>
       `;
@@ -268,7 +456,7 @@
     }
 
     function updateClock(card, timezone) {
-      const now = new Date();
+      const now = mode === 'live' ? new Date() : getScheduledTime();
       const localTime = new Date(now.toLocaleString('en-US', { timeZone: timezone }));
 
       const hours = localTime.getHours();
@@ -276,7 +464,17 @@
       const seconds = localTime.getSeconds();
 
       const isDaytime = hours >= 6 && hours < 18;
-      card.className = `time-card ${isDaytime ? 'day' : 'night'}`;
+      const isSource = mode === 'schedule' && timezone === sourceTimezone;
+      
+      card.className = `time-card ${isDaytime ? 'day' : 'night'} ${isSource ? 'source' : ''}`;
+
+      // Show/hide source badge
+      const badge = card.querySelector('.source-badge');
+      badge.style.display = isSource ? 'inline' : 'none';
+
+      // Hide second hand in schedule mode
+      const secondHand = card.querySelector('.second-hand');
+      secondHand.style.display = mode === 'live' ? 'block' : 'none';
 
       const hourDeg = (hours % 12) * 30 + minutes * 0.5;
       const minuteDeg = minutes * 6 + seconds * 0.1;
@@ -301,8 +499,34 @@
         day: 'numeric'
       });
       card.querySelector('.date').textContent = formattedDate;
+
+      // Show day offset in schedule mode
+      const dayOffsetEl = card.querySelector('.day-offset');
+      if (mode === 'schedule') {
+        const sourceLocal = new Date(now.toLocaleString('en-US', { timeZone: sourceTimezone }));
+        const targetLocal = new Date(now.toLocaleString('en-US', { timeZone: timezone }));
+        
+        // Compare dates properly
+        const sourceDateStr = sourceLocal.toDateString();
+        const targetDateStr = targetLocal.toDateString();
+        
+        if (sourceDateStr === targetDateStr) {
+          dayOffsetEl.textContent = 'Same day';
+          dayOffsetEl.className = 'day-offset';
+        } else if (targetLocal > sourceLocal) {
+          dayOffsetEl.textContent = '+1 day';
+          dayOffsetEl.className = 'day-offset next';
+        } else {
+          dayOffsetEl.textContent = '-1 day';
+          dayOffsetEl.className = 'day-offset prev';
+        }
+        dayOffsetEl.style.display = 'block';
+      } else {
+        dayOffsetEl.style.display = 'none';
+      }
     }
 
+    // Initialize
     const clockList = document.getElementById('clockList');
     const cards = [];
 
@@ -312,11 +536,17 @@
       cards.push({ card, timezone: location.timezone });
     });
 
-    function tick() {
+    function updateAllClocks() {
       cards.forEach(({ card, timezone }) => updateClock(card, timezone));
     }
 
-    tick();
+    function tick() {
+      if (mode === 'live') {
+        updateAllClocks();
+      }
+    }
+
+    updateAllClocks();
     setInterval(tick, 1000);
   </script>
 </body>
